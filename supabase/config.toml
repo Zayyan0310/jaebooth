@@ -1,0 +1,2 @@
+[functions.cleanup-photobooth-sessions]
+verify_jwt = false

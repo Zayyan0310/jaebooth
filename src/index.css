@@ -1,0 +1,86 @@
+
+@import "tailwindcss";
+
+@theme {
+  /* JAÉBOOTH — Analog Color Palette */
+  --color-film-cream: #F0E8D8;
+  --color-darkroom-black: #29251F;
+  --color-tomato: #D9533D;
+  --color-analog-yellow: #E8BB52;
+  --color-dusty-blue: #7894A1;
+  --color-film-green: #758268;
+
+  /* Legacy aliases — keep existing components compatible */
+  --color-ivory: #F0E8D8;
+  --color-cream: #F0E8D8;
+  --color-parchment: #E3D8C6;
+
+  --color-dusty-rose: #C89B9B;
+  --color-dusty-rose-soft: #DFC3C3;
+
+  --color-burgundy: #6D2932;
+  --color-burgundy-deep: #8F352B;
+
+  --color-charcoal: #29251F;
+  --color-charcoal-muted: #62594F;
+  --color-stone: #918779;
+
+  /* Typography */
+  --font-display: "Anton", Impact, sans-serif;
+  --font-serif: "DM Serif Display", Georgia, serif;
+  --font-sans: "DM Sans", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "Space Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html {
+    background-color: var(--color-film-cream);
+    color: var(--color-darkroom-black);
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+  }
+
+  body {
+    margin: 0;
+    min-height: 100svh;
+    overflow-x: hidden;
+    background-color: var(--color-film-cream);
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-serif);
+    letter-spacing: -0.02em;
+  }
+
+  button,
+  a {
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  button {
+    cursor: pointer;
+  }
+
+  ::selection {
+    background-color: var(--color-tomato);
+    color: var(--color-film-cream);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
