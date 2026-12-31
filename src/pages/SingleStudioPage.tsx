@@ -365,6 +365,8 @@ export default function SingleStudioPage() {
 
         applyToAllLockRef.current = true;
 
+        const backdropColor = activeBackdropColor ?? DEFAULT_BACKDROP;
+
         setError("");
         clearFinalImage();
 
@@ -394,14 +396,18 @@ export default function SingleStudioPage() {
 
                 nextPhotos[i] = await composePhotoWithBackdrop(
                     foregroundImage,
-                    activeBackdropColor,
+                    backdropColor,
                 );
             }
 
             for (let i = 0; i < totalSlots; i++) {
                 if (!originalPhotos[i]) continue;
 
-                updatePhoto(i, nextPhotos[i]);
+                const nextPhoto = nextPhotos[i];
+
+                if (!nextPhoto) continue;
+
+                updatePhoto(i, nextPhoto);
                 updateForegroundPhoto(i, nextForegrounds[i]);
             }
 
@@ -410,7 +416,7 @@ export default function SingleStudioPage() {
             );
 
             setBackdropColors(
-                Array(MAX_SINGLE_SLOTS).fill(activeBackdropColor),
+                Array(MAX_SINGLE_SLOTS).fill(backdropColor),
             );
 
             setEffects(
