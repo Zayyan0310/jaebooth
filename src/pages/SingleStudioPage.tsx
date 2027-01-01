@@ -130,6 +130,9 @@ export default function SingleStudioPage() {
             ?.startNewSession === true,
     );
 
+    const sessionInitializationLockRef = useRef(false);
+    const sessionMountedRef = useRef(false);
+
     const [studioSessionId, setStudioSessionId] = useState<string | null>(null);
     const [studioUserId, setStudioUserId] = useState<string | null>(null);
     const [sessionLoading, setSessionLoading] = useState(true);
@@ -229,11 +232,20 @@ export default function SingleStudioPage() {
         templateError,
     } = useSingleTemplates();
 
+    
     // RESTORE OR CREATE SINGLE STUDIO SESSION
     useEffect(() => {
-        let mounted = true;
+        sessionMountedRef.current = true;
 
         async function restoreSession() {
+            // Tunggu sampai template selesai dimuat.
+            if (loadingTemplates) return;
+
+            // Cegah inisialisasi berjalan lebih dari sekali.
+            if (sessionInitializationLockRef.current) return;
+
+            sessionInitializationLockRef.current = true;
+
             try {
                 setSessionLoading(true);
                 setSessionError("");
@@ -247,17 +259,41 @@ export default function SingleStudioPage() {
                     });
                 }
 
-                if (loadingTemplates) return;
-
                 const userId = await ensureAnonymousAuth();
 
-                if (!mounted) return;
+                if (!sessionMountedRef.current) return;
 
                 setStudioUserId(userId);
 
                 // START NEW SESSION
                 if (startNewSessionRef.current) {
+                    // Tandai bahwa permintaan sesi baru sedang diproses.
                     startNewSessionRef.current = false;
+
+                    // Reset seluruh foto dan hasil sesi sebelumnya.
+                    restorePhotos(
+                        selectedLayoutIndex,
+                        [],
+                        [],
+                        [],
+                        0,
+                    );
+
+                    setBackgroundModes(
+                        Array(MAX_SINGLE_SLOTS).fill("original"),
+                    );
+
+                    setBackdropColors(
+                        Array(MAX_SINGLE_SLOTS).fill(DEFAULT_BACKDROP),
+                    );
+
+                    setEffects(
+                        Array(MAX_SINGLE_SLOTS).fill("original"),
+                    );
+
+                    setActiveSlot(0);
+                    clearFinalImage();
+                    setResult(null);
 
                     const layout = layoutOptions[selectedLayoutIndex];
 
@@ -282,22 +318,23 @@ export default function SingleStudioPage() {
 
                     setSelectedTemplate(newTemplate);
 
+                    // Gunakan konfigurasi baru, bukan state lama.
                     const configuration: SingleStudioConfiguration = {
                         layoutIndex: selectedLayoutIndex,
-                        activeSlot,
-                        backgroundModes,
-                        backdropColors,
-                        effects,
+                        activeSlot: 0,
+                        backgroundModes: Array(MAX_SINGLE_SLOTS).fill("original"),
+                        backdropColors: Array(MAX_SINGLE_SLOTS).fill(DEFAULT_BACKDROP),
+                        effects: Array(MAX_SINGLE_SLOTS).fill("original"),
                     };
 
-                    // Menghapus sesi Single Studio lama dan file-nya,
-                    // kemudian membuat sesi baru.
+                    // Hapus sesi Single Studio lama beserta file Storage-nya,
+                    // kemudian buat sesi baru.
                     const newSession = await createSingleStudioSession(
                         newTemplate.id,
                         configuration,
                     );
 
-                    if (!mounted) return;
+                    if (!sessionMountedRef.current) return;
 
                     setStudioSessionId(newSession.id);
                     setSessionRestored(true);
@@ -308,7 +345,7 @@ export default function SingleStudioPage() {
                 // RESTORE EXISTING SESSION
                 const session = await getCurrentSingleStudioSession();
 
-                if (!mounted) return;
+                if (!sessionMountedRef.current) return;
 
                 if (!session) {
                     setSessionRestored(true);
@@ -352,7 +389,7 @@ export default function SingleStudioPage() {
                     layout.totalSlots,
                 );
 
-                if (!mounted) return;
+                if (!sessionMountedRef.current) return;
 
                 restorePhotos(
                     layoutIndex,
@@ -397,7 +434,7 @@ export default function SingleStudioPage() {
                     session.id,
                 );
 
-                if (!mounted) return;
+                if (!sessionMountedRef.current) return;
 
                 if (finalUrl) {
                     const response = await fetch(finalUrl);
@@ -408,7 +445,11 @@ export default function SingleStudioPage() {
                         );
                     }
 
-                    setResult(await response.blob());
+                    const finalBlob = await response.blob();
+
+                    if (!sessionMountedRef.current) return;
+
+                    setResult(finalBlob);
                 }
 
                 setSessionRestored(true);
@@ -418,7 +459,7 @@ export default function SingleStudioPage() {
                     err,
                 );
 
-                if (mounted) {
+                if (sessionMountedRef.current) {
                     setSessionError(
                         err instanceof Error
                             ? err.message
@@ -426,7 +467,7 @@ export default function SingleStudioPage() {
                     );
                 }
             } finally {
-                if (mounted) {
+                if (sessionMountedRef.current) {
                     setSessionLoading(false);
                 }
             }
@@ -435,7 +476,7 @@ export default function SingleStudioPage() {
         void restoreSession();
 
         return () => {
-            mounted = false;
+            sessionMountedRef.current = false;
         };
     }, [
         loadingTemplates,
@@ -444,9 +485,12 @@ export default function SingleStudioPage() {
         restorePhotos,
         setResult,
         setSelectedTemplate,
+        setActiveSlot,
+        clearFinalImage,
         navigate,
         location.pathname,
     ]);
+
 
     // SYNC SELECTED TEMPLATE WITH ACTIVE PHOTO LAYOUT
     useEffect(() => {
