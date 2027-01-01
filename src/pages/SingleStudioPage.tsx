@@ -716,10 +716,21 @@ export default function SingleStudioPage() {
     ]);
 
     // UPDATE EFFECT SETTINGS
+    
     const handleBackgroundModeChange = async (mode: BackgroundMode) => {
         const slot = activeSlot;
         const requestId = ++backgroundRequestRef.current;
         const originalImage = originalPhotos[slot];
+
+        // Terapkan mode langsung agar autosave dapat berjalan.
+        setBackgroundModes((previous) =>
+            previous.map((value, index) =>
+                index === slot ? mode : value,
+            ),
+        );
+
+        clearFinalImage();
+        setError("");
 
         try {
             // Hapus hasil final lama dari Supabase.
@@ -728,15 +739,6 @@ export default function SingleStudioPage() {
             }
 
             if (requestId !== backgroundRequestRef.current) return;
-
-            setBackgroundModes((previous) =>
-                previous.map((value, index) =>
-                    index === slot ? mode : value,
-                ),
-            );
-
-            clearFinalImage();
-            setError("");
 
             if (!originalImage) return;
 
@@ -778,7 +780,7 @@ export default function SingleStudioPage() {
             );
         }
     };
-
+    
     const handleBackdropChange = async (color: string) => {
         const slot = activeSlot;
         const requestId = ++backdropRequestRef.current;
