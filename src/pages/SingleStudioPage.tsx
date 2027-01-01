@@ -780,11 +780,12 @@ export default function SingleStudioPage() {
             );
         }
     };
-    
+   
     const handleBackdropChange = async (color: string) => {
         const slot = activeSlot;
         const requestId = ++backdropRequestRef.current;
 
+        // Terapkan warna baru agar autosave langsung berjalan.
         setBackdropColors((previous) =>
             previous.map((value, index) =>
                 index === slot ? color : value,
@@ -794,13 +795,20 @@ export default function SingleStudioPage() {
         clearFinalImage();
         setError("");
 
-        if (backgroundModes[slot] !== "remove") return;
-
-        const originalImage = originalPhotos[slot];
-
-        if (!originalImage) return;
-
         try {
+            // Hapus hasil final lama dari Supabase.
+            if (studioSessionId) {
+                await clearSingleStudioFinalPhoto(studioSessionId);
+            }
+
+            if (requestId !== backdropRequestRef.current) return;
+
+            if (backgroundModes[slot] !== "remove") return;
+
+            const originalImage = originalPhotos[slot];
+
+            if (!originalImage) return;
+
             let foregroundImage = foregroundPhotos[slot];
 
             if (!foregroundImage) {
