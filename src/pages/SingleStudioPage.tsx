@@ -721,18 +721,25 @@ export default function SingleStudioPage() {
         const requestId = ++backgroundRequestRef.current;
         const originalImage = originalPhotos[slot];
 
-        setBackgroundModes((previous) =>
-            previous.map((value, index) =>
-                index === slot ? mode : value,
-            ),
-        );
-
-        clearFinalImage();
-        setError("");
-
-        if (!originalImage) return;
-
         try {
+            // Hapus hasil final lama dari Supabase.
+            if (studioSessionId) {
+                await clearSingleStudioFinalPhoto(studioSessionId);
+            }
+
+            if (requestId !== backgroundRequestRef.current) return;
+
+            setBackgroundModes((previous) =>
+                previous.map((value, index) =>
+                    index === slot ? mode : value,
+                ),
+            );
+
+            clearFinalImage();
+            setError("");
+
+            if (!originalImage) return;
+
             if (mode === "original") {
                 updatePhoto(slot, originalImage);
                 return;
@@ -762,12 +769,12 @@ export default function SingleStudioPage() {
         } catch (err) {
             if (requestId !== backgroundRequestRef.current) return;
 
-            console.error("Background removal error:", err);
+            console.error("Background mode change error:", err);
 
             setError(
                 err instanceof Error
                     ? err.message
-                    : "Failed to remove photo background.",
+                    : "Failed to change background mode.",
             );
         }
     };
