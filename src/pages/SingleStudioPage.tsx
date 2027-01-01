@@ -1,7 +1,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { ChangeEvent } from "react";
-import { useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
 import type { PhotoboothTemplate } from "../types/template";
 
 import {
@@ -123,6 +123,12 @@ const DEFAULT_BACKDROP =
 
 export default function SingleStudioPage() {
     const navigate = useNavigate();
+    const location = useLocation();
+
+    const startNewSessionRef = useRef(
+        (location.state as { startNewSession?: boolean } | null)
+            ?.startNewSession === true,
+    );
 
     const [studioSessionId, setStudioSessionId] = useState<string | null>(null);
     const [studioUserId, setStudioUserId] = useState<string | null>(null);
@@ -190,8 +196,6 @@ export default function SingleStudioPage() {
     const hasActivePhoto = Boolean(photos[activeSlot]);
 
     // BACKGROUND REMOVAL
-    // Sementara menggunakan API hook yang sekarang.
-    // Properti enabled akan ditambahkan saat hook diperbarui.
     const {
         canvasRef,
         loading: backgroundLoading,
@@ -225,7 +229,7 @@ export default function SingleStudioPage() {
         templateError,
     } = useSingleTemplates();
 
-    // RESTORE SINGLE STUDIO SESSION
+    // RESTORE OR CREATE SINGLE STUDIO SESSION
     useEffect(() => {
         let mounted = true;
 
@@ -233,6 +237,15 @@ export default function SingleStudioPage() {
             try {
                 setSessionLoading(true);
                 setSessionError("");
+
+                // Hapus penanda dari browser history.
+                // Refresh berikutnya tidak akan membuat sesi baru.
+                if (startNewSessionRef.current) {
+                    navigate(location.pathname, {
+                        replace: true,
+                        state: null,
+                    });
+                }
 
                 if (loadingTemplates) return;
 
@@ -242,6 +255,57 @@ export default function SingleStudioPage() {
 
                 setStudioUserId(userId);
 
+                // START NEW SESSION
+                if (startNewSessionRef.current) {
+                    startNewSessionRef.current = false;
+
+                    const layout = layoutOptions[selectedLayoutIndex];
+
+                    if (!layout) {
+                        throw new Error(
+                            "Selected photo layout is invalid.",
+                        );
+                    }
+
+                    const newTemplate = templates.find((template) =>
+                        isTemplateCompatible(
+                            template,
+                            layout.totalSlots,
+                        ),
+                    );
+
+                    if (!newTemplate) {
+                        throw new Error(
+                            "No compatible template is available for this layout.",
+                        );
+                    }
+
+                    setSelectedTemplate(newTemplate);
+
+                    const configuration: SingleStudioConfiguration = {
+                        layoutIndex: selectedLayoutIndex,
+                        activeSlot,
+                        backgroundModes,
+                        backdropColors,
+                        effects,
+                    };
+
+                    // Menghapus sesi Single Studio lama dan file-nya,
+                    // kemudian membuat sesi baru.
+                    const newSession = await createSingleStudioSession(
+                        newTemplate.id,
+                        configuration,
+                    );
+
+                    if (!mounted) return;
+
+                    setStudioSessionId(newSession.id);
+                    setSessionRestored(true);
+
+                    return;
+                }
+
+                // RESTORE EXISTING SESSION
                 const session = await getCurrentSingleStudioSession();
 
                 if (!mounted) return;
@@ -260,7 +324,9 @@ export default function SingleStudioPage() {
                 const layout = layoutOptions[layoutIndex];
 
                 if (!layout) {
-                    throw new Error("Saved photo layout is invalid.");
+                    throw new Error(
+                        "Saved photo layout is invalid.",
+                    );
                 }
 
                 // Restore previously selected template.
@@ -271,12 +337,16 @@ export default function SingleStudioPage() {
 
                     if (
                         savedTemplate &&
-                        isTemplateCompatible(savedTemplate, layout.totalSlots)
+                        isTemplateCompatible(
+                            savedTemplate,
+                            layout.totalSlots,
+                        )
                     ) {
                         setSelectedTemplate(savedTemplate);
                     }
                 }
 
+                // Restore photos.
                 const restoredPhotos = await restoreSingleStudioPhotos(
                     session.id,
                     layout.totalSlots,
@@ -292,6 +362,7 @@ export default function SingleStudioPage() {
                     configuration.activeSlot ?? 0,
                 );
 
+                // Restore background modes.
                 setBackgroundModes(
                     Array.from(
                         { length: MAX_SINGLE_SLOTS },
@@ -301,6 +372,7 @@ export default function SingleStudioPage() {
                     ),
                 );
 
+                // Restore backdrop colors.
                 setBackdropColors(
                     Array.from(
                         { length: MAX_SINGLE_SLOTS },
@@ -310,6 +382,7 @@ export default function SingleStudioPage() {
                     ),
                 );
 
+                // Restore effects.
                 setEffects(
                     Array.from(
                         { length: MAX_SINGLE_SLOTS },
@@ -319,6 +392,7 @@ export default function SingleStudioPage() {
                     ),
                 );
 
+                // Restore final photo.
                 const finalUrl = await restoreSingleStudioFinalPhoto(
                     session.id,
                 );
@@ -326,18 +400,23 @@ export default function SingleStudioPage() {
                 if (!mounted) return;
 
                 if (finalUrl) {
-                    setResult(await fetch(finalUrl).then((response) => {
-                        if (!response.ok) {
-                            throw new Error("Failed to restore final photo.");
-                        }
+                    const response = await fetch(finalUrl);
 
-                        return response.blob();
-                    }));
+                    if (!response.ok) {
+                        throw new Error(
+                            "Failed to restore final photo.",
+                        );
+                    }
+
+                    setResult(await response.blob());
                 }
 
                 setSessionRestored(true);
             } catch (err) {
-                console.error("Single Studio restore error:", err);
+                console.error(
+                    "Single Studio restore error:",
+                    err,
+                );
 
                 if (mounted) {
                     setSessionError(
@@ -365,6 +444,8 @@ export default function SingleStudioPage() {
         restorePhotos,
         setResult,
         setSelectedTemplate,
+        navigate,
+        location.pathname,
     ]);
 
     // SYNC SELECTED TEMPLATE WITH ACTIVE PHOTO LAYOUT

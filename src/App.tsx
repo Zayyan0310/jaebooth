@@ -76,7 +76,9 @@ function LandingPage() {
     };
 
     const handleOpenSingle = () => {
-        navigate('/single');
+        navigate('/single', {
+            state: { startNewSession: true },
+        });
     };
 
     return (
