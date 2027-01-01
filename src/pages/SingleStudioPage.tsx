@@ -293,7 +293,6 @@ export default function SingleStudioPage() {
 
                     setActiveSlot(0);
                     clearFinalImage();
-                    setResult(null);
 
                     const layout = layoutOptions[selectedLayoutIndex];
 
