@@ -10,6 +10,24 @@ import {
 } from "lucide-react";
 
 import { generateSinglePhotobooth } from "../services/singlePhotoboothService";
+import {
+    createSingleStudioSession,
+    getCurrentSingleStudioSession,
+    updateSingleStudioSession,
+} from "../services/singleStudioSessionService";
+
+import type {
+    SingleStudioConfiguration,
+} from "../services/singleStudioSessionService";
+
+import {
+    restoreSingleStudioPhotos,
+    restoreSingleStudioFinalPhoto,
+    saveSingleStudioPhoto,
+    saveSingleStudioFinalPhoto,
+} from "../services/singleStudioPhotoService";
+
+import { ensureAnonymousAuth } from "../services/sessionService";
 
 import { useCamera } from "../hooks/useCamera";
 import { useBackgroundRemoval } from "../hooks/useBackgroundRemoval";
@@ -106,6 +124,12 @@ const DEFAULT_BACKDROP =
 export default function SingleStudioPage() {
     const navigate = useNavigate();
 
+    const [studioSessionId, setStudioSessionId] = useState<string | null>(null);
+    const [studioUserId, setStudioUserId] = useState<string | null>(null);
+    const [sessionLoading, setSessionLoading] = useState(true);
+    const [sessionError, setSessionError] = useState("");
+    const [sessionRestored, setSessionRestored] = useState(false);
+
     // CAMERA
     const {
         videoRef,
@@ -122,6 +146,7 @@ export default function SingleStudioPage() {
         columns,
         rows,
         selectedLayoutIndex,
+        restorePhotos,
         photos,
         originalPhotos,
         foregroundPhotos,
@@ -200,6 +225,148 @@ export default function SingleStudioPage() {
         templateError,
     } = useSingleTemplates();
 
+    // RESTORE SINGLE STUDIO SESSION
+    useEffect(() => {
+        let mounted = true;
+
+        async function restoreSession() {
+            try {
+                setSessionLoading(true);
+                setSessionError("");
+
+                if (loadingTemplates) return;
+
+                const userId = await ensureAnonymousAuth();
+
+                if (!mounted) return;
+
+                setStudioUserId(userId);
+
+                const session = await getCurrentSingleStudioSession();
+
+                if (!mounted) return;
+
+                if (!session) {
+                    setSessionRestored(true);
+                    return;
+                }
+
+                setStudioSessionId(session.id);
+
+                const configuration =
+                    session.configuration as SingleStudioConfiguration;
+
+                const layoutIndex = configuration.layoutIndex ?? 2;
+                const layout = layoutOptions[layoutIndex];
+
+                if (!layout) {
+                    throw new Error("Saved photo layout is invalid.");
+                }
+
+                // Restore previously selected template.
+                if (session.template_id) {
+                    const savedTemplate = templates.find(
+                        (template) => template.id === session.template_id,
+                    );
+
+                    if (
+                        savedTemplate &&
+                        isTemplateCompatible(savedTemplate, layout.totalSlots)
+                    ) {
+                        setSelectedTemplate(savedTemplate);
+                    }
+                }
+
+                const restoredPhotos = await restoreSingleStudioPhotos(
+                    session.id,
+                    layout.totalSlots,
+                );
+
+                if (!mounted) return;
+
+                restorePhotos(
+                    layoutIndex,
+                    restoredPhotos.photos,
+                    restoredPhotos.originalPhotos,
+                    restoredPhotos.foregroundPhotos,
+                    configuration.activeSlot ?? 0,
+                );
+
+                setBackgroundModes(
+                    Array.from(
+                        { length: MAX_SINGLE_SLOTS },
+                        (_, index) =>
+                            (configuration.backgroundModes?.[index] ??
+                                "original") as BackgroundMode,
+                    ),
+                );
+
+                setBackdropColors(
+                    Array.from(
+                        { length: MAX_SINGLE_SLOTS },
+                        (_, index) =>
+                            configuration.backdropColors?.[index] ??
+                            DEFAULT_BACKDROP,
+                    ),
+                );
+
+                setEffects(
+                    Array.from(
+                        { length: MAX_SINGLE_SLOTS },
+                        (_, index) =>
+                            (configuration.effects?.[index] ??
+                                "original") as PhotoEffect,
+                    ),
+                );
+
+                const finalUrl = await restoreSingleStudioFinalPhoto(
+                    session.id,
+                );
+
+                if (!mounted) return;
+
+                if (finalUrl) {
+                    setResult(await fetch(finalUrl).then((response) => {
+                        if (!response.ok) {
+                            throw new Error("Failed to restore final photo.");
+                        }
+
+                        return response.blob();
+                    }));
+                }
+
+                setSessionRestored(true);
+            } catch (err) {
+                console.error("Single Studio restore error:", err);
+
+                if (mounted) {
+                    setSessionError(
+                        err instanceof Error
+                            ? err.message
+                            : "Failed to restore Single Studio session.",
+                    );
+                }
+            } finally {
+                if (mounted) {
+                    setSessionLoading(false);
+                }
+            }
+        }
+
+        void restoreSession();
+
+        return () => {
+            mounted = false;
+        };
+    }, [
+        loadingTemplates,
+        templates,
+        layoutOptions,
+        restorePhotos,
+        setResult,
+        setSelectedTemplate,
+    ]);
+
     // SYNC SELECTED TEMPLATE WITH ACTIVE PHOTO LAYOUT
     useEffect(() => {
         if (loadingTemplates) return;
@@ -228,6 +395,9 @@ export default function SingleStudioPage() {
     const fileInputRef = useRef<HTMLInputElement>(null);
     const generateLockRef = useRef(false);
 
+    const sessionCreationLockRef = useRef(false);
+    const photoSaveQueueRef = useRef<Promise<void>>(Promise.resolve());
+
     const backgroundRequestRef = useRef(0);
     const backdropRequestRef = useRef(0);
 
@@ -236,6 +406,189 @@ export default function SingleStudioPage() {
     const captureRequestRef = useRef(0);
 
     const applyToAllLockRef = useRef(false);
+
+    // CREATE NEW SINGLE STUDIO SESSION
+    useEffect(() => {
+        if (
+            !sessionRestored ||
+            sessionLoading ||
+            sessionError ||
+            studioSessionId ||
+            loadingTemplates ||
+            !selectedTemplate ||
+            sessionCreationLockRef.current
+        ) {
+            return;
+        }
+
+        async function createSession() {
+            sessionCreationLockRef.current = true;
+
+            try {
+                const configuration: SingleStudioConfiguration = {
+                    layoutIndex: selectedLayoutIndex,
+                    activeSlot,
+                    backgroundModes,
+                    backdropColors,
+                    effects,
+                };
+
+                const session = await createSingleStudioSession(
+                    selectedTemplate!.id,
+                    configuration,
+                );
+
+                setStudioSessionId(session.id);
+            } catch (err) {
+                console.error(
+                    "Single Studio session creation error:",
+                    err,
+                );
+
+                setSessionError(
+                    err instanceof Error
+                        ? err.message
+                        : "Failed to create Single Studio session.",
+                );
+            } finally {
+                sessionCreationLockRef.current = false;
+            }
+        }
+
+        void createSession();
+    }, [
+        sessionRestored,
+        sessionLoading,
+        sessionError,
+        studioSessionId,
+        loadingTemplates,
+        selectedTemplate,
+        selectedLayoutIndex,
+        activeSlot,
+        backgroundModes,
+        backdropColors,
+        effects,
+    ]);
+
+    // AUTO SAVE SINGLE STUDIO PHOTOS
+    useEffect(() => {
+        if (
+            !sessionRestored ||
+            !studioSessionId ||
+            !studioUserId ||
+            sessionLoading
+        ) {
+            return;
+        }
+
+        const timeoutId = window.setTimeout(() => {
+            const sessionId = studioSessionId;
+            const userId = studioUserId;
+
+            const photosSnapshot = [...photos];
+            const originalPhotosSnapshot = [...originalPhotos];
+            const foregroundPhotosSnapshot = [...foregroundPhotos];
+
+            photoSaveQueueRef.current = photoSaveQueueRef.current
+                .catch((err) => {
+                    console.error(
+                        "Previous Single Studio photo save error:",
+                        err,
+                    );
+                })
+                .then(async () => {
+                    for (let index = 0; index < totalSlots; index++) {
+                        await saveSingleStudioPhoto(
+                            sessionId,
+                            userId,
+                            index,
+                            originalPhotosSnapshot[index] ?? null,
+                            foregroundPhotosSnapshot[index] ?? null,
+                            photosSnapshot[index] ?? null,
+                        );
+                    }
+                })
+                .catch((err) => {
+                    console.error(
+                        "Single Studio photo save error:",
+                        err,
+                    );
+
+                    setSessionError(
+                        err instanceof Error
+                            ? err.message
+                            : "Failed to save Single Studio photos.",
+                    );
+                });
+        }, 700);
+
+        return () => {
+            window.clearTimeout(timeoutId);
+        };
+    }, [
+        sessionRestored,
+        sessionLoading,
+        studioSessionId,
+        studioUserId,
+        totalSlots,
+        photos,
+        originalPhotos,
+        foregroundPhotos,
+    ]);
+
+    // AUTO SAVE SINGLE STUDIO CONFIGURATION
+    useEffect(() => {
+        if (
+            !sessionRestored ||
+            !studioSessionId ||
+            sessionLoading
+        ) {
+            return;
+        }
+
+        const timeoutId = window.setTimeout(async () => {
+            try {
+                const configuration: SingleStudioConfiguration = {
+                    layoutIndex: selectedLayoutIndex,
+                    activeSlot,
+                    backgroundModes,
+                    backdropColors,
+                    effects,
+                };
+
+                await updateSingleStudioSession(
+                    studioSessionId,
+                    selectedTemplate?.id ?? null,
+                    configuration,
+                );
+            } catch (err) {
+                console.error(
+                    "Single Studio configuration save error:",
+                    err,
+                );
+
+                setSessionError(
+                    err instanceof Error
+                        ? err.message
+                        : "Failed to save Single Studio configuration.",
+                );
+            }
+        }, 700);
+
+        return () => {
+            window.clearTimeout(timeoutId);
+        };
+    }, [
+        sessionRestored,
+        sessionLoading,
+        studioSessionId,
+        selectedTemplate,
+        selectedLayoutIndex,
+        activeSlot,
+        backgroundModes,
+        backdropColors,
+        effects,
+    ]);
 
     // UPDATE EFFECT SETTINGS
     const handleBackgroundModeChange = async (mode: BackgroundMode) => {
@@ -735,6 +1088,16 @@ export default function SingleStudioPage() {
                 columns,
                 rows,
                 effects,
+            );
+
+            if (!studioSessionId || !studioUserId) {
+                throw new Error("Single Studio session is not ready.");
+            }
+
+            await saveSingleStudioFinalPhoto(
+                studioSessionId,
+                studioUserId,
+                blob,
             );
 
             setResult(blob);

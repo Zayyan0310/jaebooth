@@ -237,6 +237,57 @@ export function useSinglePhotos(initialSlots = 4) {
         setActiveSlot(0);
     }, [totalSlots]);
 
+    const restorePhotos = useCallback(
+        (
+            layoutIndex: number,
+            restoredPhotos: (string | null)[],
+            restoredOriginalPhotos: (string | null)[],
+            restoredForegroundPhotos: (string | null)[],
+            restoredActiveSlot: number,
+        ) => {
+            const layout = SINGLE_LAYOUT_OPTIONS[layoutIndex];
+
+            if (!layout) return;
+
+            setSelectedLayout(layout);
+
+            setPhotos(
+                Array.from(
+                    { length: layout.totalSlots },
+                    (_, index) => restoredPhotos[index] ?? null,
+                ),
+            );
+
+            setOriginalPhotos(
+                Array.from(
+                    { length: layout.totalSlots },
+                    (_, index) => restoredOriginalPhotos[index] ?? null,
+                ),
+            );
+
+            setForegroundPhotos(
+                Array.from(
+                    { length: layout.totalSlots },
+                    (_, index) => restoredForegroundPhotos[index] ?? null,
+                ),
+            );
+
+            const firstEmptySlot = restoredPhotos
+                .slice(0, layout.totalSlots)
+                .findIndex((photo) => photo === null);
+
+            setActiveSlot(
+                restoredActiveSlot >= 0 &&
+                    restoredActiveSlot < layout.totalSlots
+                    ? restoredActiveSlot
+                    : firstEmptySlot === -1
+                    ? 0
+                    : firstEmptySlot,
+            );
+        },
+        [],
+    );
+
     const completedPhotos = photos.filter(
         (photo) => photo !== null,
     ).length;
@@ -270,6 +321,7 @@ export function useSinglePhotos(initialSlots = 4) {
         removePhoto,
         changePhotoLayout,
         clearPhotos,
+        restorePhotos,
 
         layoutOptions: SINGLE_LAYOUT_OPTIONS,
     };
