@@ -281,3 +281,36 @@ export async function restoreSingleStudioFinalPhoto(
 
     return signedData.signedUrl;
 }
+
+export async function clearSingleStudioFinalPhoto(
+    sessionId: string,
+): Promise<void> {
+    // Ambil lokasi hasil final yang tersimpan.
+    const { data, error } = await supabase
+        .from("single_studio_sessions")
+        .select("final_storage_path")
+        .eq("id", sessionId)
+        .maybeSingle();
+
+    if (error) throw error;
+
+    // Hapus file final dari Storage jika tersedia.
+    if (data?.final_storage_path) {
+        const { error: storageError } = await supabase.storage
+            .from(BUCKET_NAME)
+            .remove([data.final_storage_path]);
+
+        if (storageError) throw storageError;
+    }
+
+    // Kosongkan referensi hasil final di database.
+    const { error: updateError } = await supabase
+        .from("single_studio_sessions")
+        .update({
+            final_storage_path: null,
+            updated_at: new Date().toISOString(),
+        })
+        .eq("id", sessionId);
+
+    if (updateError) throw updateError;
+}

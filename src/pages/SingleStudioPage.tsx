@@ -25,6 +25,7 @@ import {
     restoreSingleStudioFinalPhoto,
     saveSingleStudioPhoto,
     saveSingleStudioFinalPhoto,
+    clearSingleStudioFinalPhoto,
 } from "../services/singleStudioPhotoService";
 
 import { ensureAnonymousAuth } from "../services/sessionService";
@@ -1172,14 +1173,30 @@ export default function SingleStudioPage() {
     };
 
     // SELECT TEMPLATE
-    const handleSelectTemplate = (
+    const handleSelectTemplate = async (
         template: typeof selectedTemplate,
     ) => {
         if (!template) return;
 
-        setSelectedTemplate(template);
-        clearFinalImage();
-        setError("");
+        try {
+            // Hapus hasil final lama dari Supabase.
+            if (studioSessionId) {
+                await clearSingleStudioFinalPhoto(studioSessionId);
+            }
+
+            // Terapkan template baru.
+            setSelectedTemplate(template);
+            clearFinalImage();
+            setError("");
+        } catch (err) {
+            console.error("Clear final photo error:", err);
+
+            setError(
+                err instanceof Error
+                    ? err.message
+                    : "Failed to clear previous final photo.",
+            );
+        }
     };
 
     // GENERATE FINAL PHOTOBOOTH
